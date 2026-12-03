@@ -1,0 +1,10 @@
+// Pure market-data helpers, also used by the offline tests.
+(function(root){
+const bin=(p,s)=>Math.floor((p+1e-8)/s)*s;
+function trade(e){const p=+e.p,q=+e.q,t=+e.T; if(!(p>0&&q>0&&t>0)||typeof e.m!=='boolean')return null; return {p,q,t,n:p*q,d:(e.m?-1:1)*p*q,id:+e.a};}
+function add(map,p,b,s){let v=map.get(p)||[0,0];v[0]+=b;v[1]+=s;map.set(p,v);}
+function profile(rows,step,percent=.70){let m=new Map();for(const [p,b,s] of rows)add(m,bin(p,step),b,s);let a=[...m].sort((x,y)=>x[0]-y[0]);let total=a.reduce((z,x)=>z+x[1][0]+x[1][1],0);if(!total)return null;let poc=a.reduce((i,x,j)=>x[1][0]+x[1][1]>a[i][1][0]+a[i][1][1]?j:i,0);let lo=poc,hi=poc,acc=a[poc][1][0]+a[poc][1][1];while(acc<total*percent&&(lo>0||hi<a.length-1)){let l=lo>0?a[lo-1][1].reduce((x,y)=>x+y,0):-1,r=hi<a.length-1?a[hi+1][1].reduce((x,y)=>x+y,0):-1;if(l>=r){lo--;acc+=l}else{hi++;acc+=r}}return {rows:a,total,poc:a[poc][0],val:a[lo][0],vah:a[hi][0]+step,coverage:acc/total};}
+class Book{constructor(s){this.id=+s.lastUpdateId;this.b=new Map(s.bids.map(([p,q])=>[+p,+q]));this.a=new Map(s.asks.map(([p,q])=>[+p,+q]));this.started=false;}apply(e){let u=+e.u,U=+e.U;if(!this.started){if(u<this.id)return false;if(!(U<=this.id&&u>=this.id))throw Error('snapshot bridge gap');}else{if(u<=this.id)return false;if(+e.pu!==this.id)throw Error('depth sequence gap');}for(const [m,rows] of [[this.b,e.b],[this.a,e.a]])for(const [p,q] of rows){if(+q===0)m.delete(+p);else m.set(+p,+q);}this.id=u;this.started=true;return true;} levels(step,mid,range){let m=new Map();for(const [side,book] of [['b',this.b],['a',this.a]])for(const [p,q] of book){if(Math.abs(p-mid)>range)continue;let k=bin(p,step),v=m.get(k)||[0,0];v[side==='b'?0:1]+=p*q;m.set(k,v);}return [...m].map(([p,v])=>[p,...v]);}}
+function autoScale(range,height){const target=Math.max(1,range*16/Math.max(1,height));const power=10**Math.floor(Math.log10(target));return Math.min(10000,[1,2,5,10].map(x=>x*power).find(x=>x>=target)||power*10)}
+const api={bin,trade,add,profile,Book,autoScale};if(typeof module!=='undefined')module.exports=api;else root.Core=api;
+})(typeof self!=='undefined'?self:globalThis);
